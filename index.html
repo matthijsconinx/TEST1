@@ -1,0 +1,2071 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Atlas &amp; Ledger — Globle + Tradle</title>
+
+<!-- Fonts: Fraunces (display), Inter (UI), IBM Plex Mono (data/coordinates) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- D3 (projection / path / drag / zoom / transitions) + TopoJSON client (topology -> GeoJSON) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+
+<style>
+/* ============================================================
+   TOKENS
+   Theme: "Cartographer's desk at night" — an ink-navy globe lit
+   from within, brass instrument accents, parchment data cards.
+   ============================================================ */
+:root{
+  --ink-950: #0A1420;
+  --ink-900: #0F1C2E;
+  --ink-800: #16283F;
+  --ink-700: #1E344F;
+  --ink-600: #2A465F;
+  --line: rgba(201,162,39,0.16);
+
+  --brass: #C9A227;
+  --brass-bright: #E4C558;
+  --paper: #F4EDDC;
+  --paper-dim: #E7DEC7;
+
+  --hot: #E4572E;
+  --cold: #3E6E8E;
+  --good: #2F9E6E;
+  --bad: #C1445B;
+
+  --ink-text: #EAF0F6;
+  --ink-text-dim: #9FB0C3;
+  --ink-text-faint: #6C7E92;
+
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+}
+
+*{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body{
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+body{
+  margin: 0;
+  background: radial-gradient(120% 90% at 50% -10%, #16283F 0%, #0A1420 62%);
+  color: var(--ink-text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  touch-action: manipulation;
+}
+
+button, input{ font-family: inherit; color: inherit; }
+input{ font-size: 16px; } /* prevents iOS auto-zoom on focus */
+
+button{
+  border: none;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled{ opacity: .4; cursor: default; }
+
+::selection{ background: var(--brass); color: var(--ink-950); }
+
+/* ============================================================
+   APP SHELL
+   ============================================================ */
+#app{
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+/* ---- Tab bar ---- */
+#tabbar{
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  position: relative;
+  z-index: 30;
+}
+.tab-group{
+  display: flex;
+  background: rgba(10,20,32,0.55);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px;
+  gap: 2px;
+  flex: 1;
+}
+.tab-btn{
+  flex: 1;
+  padding: 9px 10px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: .01em;
+  color: var(--ink-text-dim);
+  position: relative;
+  transition: color .25s ease;
+}
+.tab-btn .tab-icon{ margin-right: 6px; font-size: 13px; opacity: .8; }
+.tab-btn.active{ color: var(--ink-950); }
+#tab-indicator{
+  position: absolute;
+  top: 4px; bottom: 4px; left: 4px;
+  width: calc(50% - 6px);
+  background: linear-gradient(180deg, var(--brass-bright), var(--brass));
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgba(201,162,39,0.35);
+  transition: transform .32s cubic-bezier(.65,0,.35,1);
+  z-index: -1;
+}
+.tab-group[data-active="tradle"] #tab-indicator{ transform: translateX(100%); }
+
+.icon-btn{
+  width: 38px; height: 38px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 999px;
+  background: rgba(10,20,32,0.55);
+  border: 1px solid var(--line);
+  color: var(--ink-text-dim);
+  font-size: 16px;
+  flex: 0 0 auto;
+}
+.icon-btn:active{ background: rgba(10,20,32,0.85); }
+
+/* ---- Panels ---- */
+#panels{
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+}
+.panel{
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity .22s ease, transform .22s ease;
+}
+.panel.active{
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+/* ============================================================
+   SHARED: header strip inside each panel
+   ============================================================ */
+.game-header{
+  flex: 0 0 auto;
+  padding: 2px 16px 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.game-title{
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 20px;
+  color: var(--paper);
+}
+.game-title .sub{
+  display: block;
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink-text-faint);
+  margin-top: 1px;
+}
+.header-stats{
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-text-dim);
+}
+.pill{
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(201,162,39,0.1);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.pill.warn{ color: var(--hot); border-color: rgba(228,87,46,0.35); background: rgba(228,87,46,0.1); }
+
+.heat-legend{
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 8px;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  color: var(--ink-text-faint);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.heat-legend-bar{
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  /* Same stops as HEAT_STOPS in the Globle module, kept in sync by hand. */
+  background: linear-gradient(to right,
+    rgb(196,30,40) 0%,
+    rgb(224,82,38) 10%,
+    rgb(235,149,42) 28%,
+    rgb(232,205,74) 50%,
+    rgb(140,176,189) 75%,
+    rgb(63,92,150) 100%);
+}
+.data-note{
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--ink-text-faint);
+  text-align: center;
+  padding: 6px 0 0;
+}
+
+/* ============================================================
+   SHARED: guess input bar (bottom, thumb reach)
+   ============================================================ */
+.input-dock{
+  flex: 0 0 auto;
+  padding: 10px 14px calc(12px + var(--safe-bottom));
+  position: relative;
+  z-index: 20;
+}
+.input-wrap{
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--ink-800);
+  border: 1px solid rgba(201,162,39,0.28);
+  border-radius: var(--radius-lg);
+  padding: 6px 6px 6px 16px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+}
+.input-wrap input{
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--ink-text);
+  font-size: 16px;
+  padding: 10px 0;
+}
+.input-wrap input::placeholder{ color: var(--ink-text-faint); }
+.guess-submit{
+  flex: 0 0 auto;
+  width: 42px; height: 42px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--ink-950);
+  font-size: 17px;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform .15s ease, background .15s ease;
+}
+.guess-submit:active{ transform: scale(0.92); }
+.guess-submit:disabled{ background: var(--ink-600); color: var(--ink-text-faint); opacity: 1; }
+
+.autocomplete{
+  position: absolute;
+  left: 0; right: 0;
+  bottom: calc(100% + 8px);
+  background: var(--ink-800);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  max-height: 46vh;
+  overflow-y: auto;
+  box-shadow: 0 -8px 28px rgba(0,0,0,0.45);
+  display: none;
+}
+.autocomplete.show{ display: block; }
+.ac-item{
+  padding: 12px 16px;
+  font-size: 15px;
+  color: var(--ink-text);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ac-item:last-child{ border-bottom: none; }
+.ac-item:active, .ac-item.hi{ background: rgba(201,162,39,0.14); }
+.ac-item b{ color: var(--brass-bright); font-weight: 600; }
+.ac-empty{ padding: 14px 16px; color: var(--ink-text-faint); font-size: 13px; text-align: center; }
+
+.inline-msg{
+  font-size: 12.5px;
+  color: var(--ink-text-faint);
+  padding: 6px 6px 0;
+  min-height: 18px;
+}
+.inline-msg.err{ color: var(--bad); }
+.inline-msg.ok{ color: var(--good); }
+
+/* ============================================================
+   GLOBLE PANEL
+   ============================================================ */
+#globle-stage{
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+  margin: 0 10px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background:
+    radial-gradient(120% 120% at 50% 18%, #16283F 0%, #0A1420 70%);
+  border: 1px solid var(--line);
+}
+#globle-svg{
+  width: 100%; height: 100%; display: block;
+  touch-action: none;
+  cursor: grab;
+}
+#globle-svg:active{ cursor: grabbing; }
+.sphere-bg{ fill: url(#oceanGrad); }
+.graticule{ fill: none; stroke: rgba(159,176,195,0.14); stroke-width: 0.6; }
+.country{ stroke: rgba(10,20,32,0.55); stroke-width: 0.4; transition: fill .5s ease; }
+.country.target-reveal{ fill: var(--good) !important; }
+.country-hover-label{
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-text);
+  background: rgba(10,20,32,0.85);
+  border: 1px solid var(--line);
+  padding: 3px 8px;
+  border-radius: 6px;
+  transform: translate(-50%, -130%);
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.globe-controls{
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 6;
+}
+.gctrl{
+  width: 38px; height: 38px;
+  border-radius: 999px;
+  background: rgba(10,20,32,0.72);
+  border: 1px solid var(--line);
+  color: var(--paper);
+  font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(6px);
+}
+.gctrl:active{ background: rgba(10,20,32,0.95); }
+
+.compass-badge{
+  position: absolute;
+  left: 10px;
+  bottom: 12px;
+  z-index: 6;
+  width: 40px; height: 40px;
+  border-radius: 999px;
+  background: rgba(10,20,32,0.72);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(6px);
+  display: flex; align-items: center; justify-content: center;
+}
+.compass-badge svg{ width: 22px; height: 22px; }
+
+#globle-guesses{
+  flex: 0 0 auto;
+  max-height: 27vh;
+  overflow-y: auto;
+  margin: 8px 10px 0;
+  border-radius: var(--radius-md);
+  background: rgba(10,20,32,0.4);
+  border: 1px solid var(--line);
+}
+#globle-guesses:empty{ display: none; }
+.guess-row{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  font-size: 13.5px;
+  animation: rowIn .28s ease;
+}
+.guess-row:last-child{ border-bottom: none; }
+@keyframes rowIn{ from{ opacity:0; transform: translateY(-6px);} to{ opacity:1; transform:none; } }
+.guess-num{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-text-faint);
+  width: 16px; flex: 0 0 auto;
+}
+.guess-name{ flex: 1 1 auto; min-width: 0; font-weight: 500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.guess-dist{
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-text-dim);
+  flex: 0 0 auto;
+  width: 74px;
+  text-align: right;
+}
+.needle{
+  flex: 0 0 auto;
+  width: 20px; height: 20px;
+  transition: transform .4s ease;
+}
+.heat-chip{
+  flex: 0 0 auto;
+  width: 14px; height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15);
+}
+.guess-row.correct{ background: rgba(47,158,110,0.14); }
+.guess-row.correct .guess-name{ color: var(--good); font-weight: 700; }
+
+/* ============================================================
+   TRADLE PANEL
+   ============================================================ */
+#tradle-body{
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 14px;
+}
+#treemap-wrap{
+  position: relative;
+  width: 100%;
+  height: 42vh;
+  min-height: 220px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--ink-950);
+}
+.tm-rect{
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid rgba(10,20,32,0.55);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 5px 7px;
+  overflow: hidden;
+  transition: transform .15s ease, filter .15s ease;
+}
+.tm-rect:active{ filter: brightness(1.12); }
+.tm-cat{
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(10,20,32,0.92);
+  line-height: 1.15;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.15);
+}
+.tm-pct{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(10,20,32,0.75);
+}
+.tm-rect.tiny .tm-cat, .tm-rect.tiny .tm-pct{ display: none; }
+.tm-tap-label{
+  position: absolute;
+  z-index: 8;
+  background: rgba(10,20,32,0.92);
+  color: var(--paper);
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translate(-50%, -120%);
+}
+
+.reveal-banner{
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(47,158,110,0.12);
+  border: 1px solid rgba(47,158,110,0.35);
+  display: none;
+  align-items: center;
+  gap: 10px;
+}
+.reveal-banner.show{ display: flex; }
+.reveal-banner.fail{ background: rgba(193,68,91,0.12); border-color: rgba(193,68,91,0.35); }
+.reveal-banner .rb-title{ font-family: var(--font-display); font-weight: 600; font-size: 17px; color: var(--paper); }
+.reveal-banner .rb-sub{ font-size: 12.5px; color: var(--ink-text-dim); margin-top: 2px; }
+
+#tradle-guesses{ margin-top: 10px; }
+.tr-row{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(10,20,32,0.4);
+  border: 1px solid var(--line);
+  margin-bottom: 6px;
+  animation: rowIn .28s ease;
+}
+.tr-row .guess-num{ width: 16px; }
+.tr-row .guess-name{ font-weight: 500; }
+.tr-bar-wrap{
+  flex: 0 0 auto;
+  width: 54px; height: 6px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.08);
+  overflow: hidden;
+}
+.tr-bar{ height: 100%; border-radius: 999px; }
+.tr-row.correct{ background: rgba(47,158,110,0.14); border-color: rgba(47,158,110,0.35); }
+.tr-row.correct .guess-name{ color: var(--good); font-weight: 700; }
+
+.guess-slots{
+  display: flex;
+  gap: 5px;
+  padding: 0 2px 10px;
+}
+.slot{
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.08);
+}
+.slot.used{ background: var(--ink-text-faint); }
+.slot.used.hot{ background: var(--hot); }
+.slot.used.warm{ background: var(--brass); }
+.slot.used.correct{ background: var(--good); }
+
+/* ============================================================
+   MODALS / OVERLAYS
+   ============================================================ */
+.overlay{
+  position: fixed;
+  inset: 0;
+  background: rgba(5,10,18,0.72);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-end;
+  z-index: 100;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s ease;
+}
+.overlay.show{ opacity: 1; pointer-events: auto; }
+.sheet{
+  width: 100%;
+  background: var(--ink-800);
+  border-top: 1px solid var(--line);
+  border-radius: 22px 22px 0 0;
+  padding: 20px 20px calc(24px + var(--safe-bottom));
+  transform: translateY(100%);
+  transition: transform .3s cubic-bezier(.32,.72,0,1);
+  max-height: 82vh;
+  overflow-y: auto;
+}
+.overlay.show .sheet{ transform: translateY(0); }
+.sheet h2{
+  font-family: var(--font-display);
+  font-size: 22px;
+  margin: 0 0 4px;
+  color: var(--paper);
+}
+.sheet .sheet-sub{ color: var(--ink-text-dim); font-size: 13px; margin-bottom: 16px; }
+.sheet-close{
+  position: absolute;
+  top: 14px; right: 16px;
+  width: 32px; height: 32px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.06);
+  color: var(--ink-text-dim);
+  font-size: 15px;
+}
+.sheet{ position: relative; }
+
+.win-emoji{ font-size: 40px; line-height: 1; margin-bottom: 6px; }
+.win-country{ font-family: var(--font-display); font-weight: 700; font-size: 26px; color: var(--paper); margin: 2px 0 2px; }
+.win-meta{ color: var(--ink-text-dim); font-size: 14px; margin-bottom: 18px; }
+.win-actions{ display: flex; gap: 10px; }
+.btn{
+  flex: 1;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  font-size: 15px;
+  text-align: center;
+}
+.btn.primary{ background: var(--brass); color: var(--ink-950); }
+.btn.ghost{ background: rgba(255,255,255,0.06); color: var(--ink-text); border: 1px solid var(--line); }
+.btn:active{ transform: scale(0.98); }
+
+.stat-grid{ display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin: 6px 0 18px; }
+.stat-box{ background: rgba(255,255,255,0.04); border-radius: var(--radius-sm); padding: 12px 8px; text-align: center; }
+.stat-num{ font-family: var(--font-mono); font-size: 20px; font-weight: 600; color: var(--brass-bright); }
+.stat-label{ font-size: 10.5px; color: var(--ink-text-faint); text-transform: uppercase; letter-spacing: .07em; margin-top: 2px; }
+
+.help-list{ list-style: none; margin: 0; padding: 0; }
+.help-list li{ display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 14px; color: var(--ink-text-dim); line-height: 1.4; }
+.help-list li:last-child{ border-bottom: none; }
+.help-list .hl-ico{ flex: 0 0 auto; font-size: 18px; width: 24px; text-align: center; }
+.help-list b{ color: var(--ink-text); }
+
+.loading-veil{
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px;
+  background: var(--ink-900);
+  z-index: 50;
+  color: var(--ink-text-dim);
+  font-size: 13px;
+  transition: opacity .4s ease;
+}
+.loading-veil.hide{ opacity: 0; pointer-events: none; }
+.spinner{
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(201,162,39,0.2);
+  border-top-color: var(--brass);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin{ to{ transform: rotate(360deg); } }
+.veil-error{ color: var(--bad); font-size: 13px; text-align: center; padding: 0 30px; display: none; }
+.veil-error.show{ display: block; }
+.veil-retry{ margin-top: 8px; padding: 10px 22px; border-radius: 999px; background: var(--brass); color: var(--ink-950); font-weight: 600; font-size: 13px; display: none; }
+.veil-retry.show{ display: inline-block; }
+
+@media (prefers-reduced-motion: reduce){
+  *{ animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <div id="tabbar">
+    <div class="tab-group" data-active="globle">
+      <div id="tab-indicator"></div>
+      <button class="tab-btn active" data-tab="globle" id="tabbtn-globle"><span class="tab-icon">◐</span>Globle</button>
+      <button class="tab-btn" data-tab="tradle" id="tabbtn-tradle"><span class="tab-icon">▤</span>Tradle</button>
+    </div>
+    <button class="icon-btn" id="btn-stats" aria-label="Stats">☰</button>
+    <button class="icon-btn" id="btn-help" aria-label="Help">?</button>
+  </div>
+
+  <div id="panels">
+
+    <!-- ================= GLOBLE PANEL ================= -->
+    <section class="panel active" id="panel-globle">
+      <div class="game-header">
+        <div class="game-title">Mystery Country<span class="sub">Globle · unlimited rounds</span></div>
+        <div class="header-stats">
+          <button class="pill" id="globle-giveup" style="cursor:pointer;">Give up</button>
+          <span class="pill" id="globle-guess-count">0 guesses</span>
+        </div>
+      </div>
+      <div class="heat-legend">
+        <span>Close</span>
+        <div class="heat-legend-bar"></div>
+        <span>Far</span>
+      </div>
+
+      <div id="globle-stage">
+        <svg id="globle-svg"></svg>
+        <div class="globe-controls">
+          <button class="gctrl" id="globle-zoom-in" aria-label="Zoom in">+</button>
+          <button class="gctrl" id="globle-zoom-out" aria-label="Zoom out">–</button>
+          <button class="gctrl" id="globle-recenter" aria-label="Recenter" style="font-size:14px;">⟲</button>
+        </div>
+        <div class="loading-veil" id="globle-veil">
+          <div class="spinner"></div>
+          <div>Charting the world map…</div>
+          <div class="veil-error" id="globle-veil-error">Couldn't load the world map. Check your connection.</div>
+          <button class="veil-retry" id="globle-veil-retry">Try again</button>
+        </div>
+      </div>
+
+      <div id="globle-guesses"></div>
+
+      <div class="input-dock">
+        <div class="inline-msg" id="globle-msg"></div>
+        <div class="input-wrap">
+          <input id="globle-input" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="Type a country…">
+          <button class="guess-submit" id="globle-submit" aria-label="Guess">➤</button>
+        </div>
+        <div class="autocomplete" id="globle-ac"></div>
+      </div>
+    </section>
+
+    <!-- ================= TRADLE PANEL ================= -->
+    <section class="panel" id="panel-tradle">
+      <div class="game-header">
+        <div class="game-title">Whose Exports?<span class="sub">Tradle · unlimited rounds</span></div>
+        <div class="header-stats">
+          <span class="pill" id="tradle-guess-count">6 left</span>
+        </div>
+      </div>
+
+      <div id="tradle-body">
+        <div id="treemap-wrap">
+          <div class="loading-veil" id="tradle-veil">
+            <div class="spinner"></div>
+            <div>Loading trade data…</div>
+            <div class="veil-error" id="tradle-veil-error">Couldn't load trade data. Check your connection.</div>
+            <button class="veil-retry" id="tradle-veil-retry">Try again</button>
+          </div>
+        </div>
+        <div class="guess-slots" id="tradle-slots"></div>
+        <div class="data-note">Illustrative export mix, not official trade statistics.</div>
+        <div class="reveal-banner" id="tradle-reveal">
+          <div style="flex:1;">
+            <div class="rb-title" id="tradle-reveal-name">—</div>
+            <div class="rb-sub" id="tradle-reveal-sub">—</div>
+          </div>
+          <button class="btn primary" id="tradle-reveal-again" style="flex:0 0 auto; padding:10px 16px; font-size:13px;">Play again</button>
+        </div>
+        <div id="tradle-guesses"></div>
+      </div>
+
+      <div class="input-dock">
+        <div class="inline-msg" id="tradle-msg"></div>
+        <div class="input-wrap">
+          <input id="tradle-input" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="Type a country…">
+          <button class="guess-submit" id="tradle-submit" aria-label="Guess">➤</button>
+        </div>
+        <div class="autocomplete" id="tradle-ac"></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- ================= WIN MODAL ================= -->
+<div class="overlay" id="win-overlay">
+  <div class="sheet">
+    <button class="sheet-close" id="win-close">✕</button>
+    <div style="text-align:center;">
+      <div class="win-emoji" id="win-emoji">🎉</div>
+      <div class="win-country" id="win-country">—</div>
+      <div class="win-meta" id="win-meta">—</div>
+    </div>
+    <div class="win-actions">
+      <button class="btn ghost" id="win-close2">Close</button>
+      <button class="btn primary" id="win-again">Play again</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= STATS MODAL ================= -->
+<div class="overlay" id="stats-overlay">
+  <div class="sheet">
+    <button class="sheet-close" id="stats-close">✕</button>
+    <h2 id="stats-title">Your stats</h2>
+    <div class="sheet-sub">This session only — resets on reload.</div>
+    <div class="stat-grid" id="stats-grid"></div>
+    <button class="btn ghost" id="stats-reset" style="width:100%;">Reset session stats</button>
+  </div>
+</div>
+
+<!-- ================= HELP MODAL ================= -->
+<div class="overlay" id="help-overlay">
+  <div class="sheet">
+    <button class="sheet-close" id="help-close">✕</button>
+    <h2 id="help-title">How to play</h2>
+    <div class="sheet-sub" id="help-sub"></div>
+    <ul class="help-list" id="help-body"></ul>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   DATA
+   ============================================================ */
+
+// Natural-Earth "admin-0" polygons at 110m resolution omit uninhabited
+// or non-sovereign map units. We exclude those from Globle's target/guess
+// pool so the game only ever picks (and accepts) real, playable countries.
+var GLOBLE_EXCLUDE = [
+  "Antarctica", "Fr. S. Antarctic Lands", "N. Cyprus", "Somaliland",
+  "Greenland", "Falkland Is.", "Puerto Rico", "New Caledonia", "W. Sahara"
+];
+
+// A handful of small trading nations are too small to render at 110m
+// resolution, so they have no map polygon — but Tradle doesn't need a
+// polygon, only a location, so we can still use them as Tradle answers.
+var EXTRA_COUNTRIES = [
+  { name: "Singapore", lon: 103.8198, lat: 1.3521 },
+  { name: "Bahrain",   lon: 50.5577,  lat: 26.0667 },
+  { name: "Mauritius", lon: 57.5522,  lat: -20.3484 },
+  { name: "Malta",     lon: 14.3754,  lat: 35.9375 }
+];
+
+// Alternate names/spellings players are likely to type, mapped to the
+// canonical name used by the map data (and above, for the extras).
+var ALIASES = {
+  "usa": "United States of America", "us": "United States of America",
+  "u s a": "United States of America", "united states": "United States of America",
+  "america": "United States of America", "the united states": "United States of America",
+  "uk": "United Kingdom", "britain": "United Kingdom", "great britain": "United Kingdom",
+  "england": "United Kingdom",
+  "uae": "United Arab Emirates", "emirates": "United Arab Emirates",
+  "ivory coast": "Côte d'Ivoire", "cote divoire": "Côte d'Ivoire",
+  "dr congo": "Dem. Rep. Congo", "drc": "Dem. Rep. Congo",
+  "democratic republic of congo": "Dem. Rep. Congo",
+  "democratic republic of the congo": "Dem. Rep. Congo",
+  "congo kinshasa": "Dem. Rep. Congo", "zaire": "Dem. Rep. Congo",
+  "congo brazzaville": "Congo", "republic of congo": "Congo",
+  "republic of the congo": "Congo",
+  "czech republic": "Czechia",
+  "north macedonia": "Macedonia", "fyrom": "Macedonia",
+  "swaziland": "eSwatini", "eswatini": "eSwatini",
+  "burma": "Myanmar",
+  "holland": "Netherlands",
+  "car": "Central African Rep.", "central african republic": "Central African Rep.",
+  "bosnia": "Bosnia and Herz.", "bosnia and herzegovina": "Bosnia and Herz.",
+  "dominican republic": "Dominican Rep.",
+  "south sudan": "S. Sudan",
+  "equatorial guinea": "Eq. Guinea",
+  "trinidad": "Trinidad and Tobago", "tobago": "Trinidad and Tobago",
+  "east timor": "Timor-Leste",
+  "solomon islands": "Solomon Is.",
+  "russian federation": "Russia",
+  "republic of korea": "South Korea", "korea south": "South Korea", "korea, south": "South Korea",
+  "dprk": "North Korea", "korea north": "North Korea", "korea, north": "North Korea",
+  "lao pdr": "Laos",
+  "viet nam": "Vietnam",
+  "syrian arab republic": "Syria",
+  "persia": "Iran",
+  "republic of china": "Taiwan", "chinese taipei": "Taiwan",
+  "palestinian territories": "Palestine", "west bank": "Palestine",
+  "slovak republic": "Slovakia",
+  "macedonia fyrom": "Macedonia"
+};
+
+// Curated colors for the most common export categories, for visual
+// consistency across countries (real Tradle keeps category colors
+// stable too). Anything not listed falls back to a generated hue.
+var CATEGORY_COLORS = {
+  "Crude Petroleum": "#2b2f3a", "Refined Petroleum": "#4a5568", "Petroleum Gas": "#64748b",
+  "Petrochemicals": "#7c8aa0", "Ethylene Polymers": "#94a3b8", "Plastics": "#b0bac7",
+  "Coal": "#3d3226", "Coal Briquettes": "#5b4a36",
+  "Gold": "#d4af37", "Diamonds": "#8ecae6", "Platinum": "#c0c0c0",
+  "Copper Ore": "#b5651d", "Refined Copper": "#cc7722", "Cobalt": "#4b6584",
+  "Zinc Ore": "#9aa5b1", "Iron Ore": "#a0522d", "Nickel": "#6b8e8e", "Aluminium": "#a8b4bc",
+  "Cars": "#1d4ed8", "Auto Parts": "#3b82f6", "Delivery Trucks": "#2563eb",
+  "Computers": "#06b6d4", "Integrated Circuits": "#0891b2", "Broadcasting Equipment": "#0ea5e9",
+  "Telephones": "#38bdf8", "Displays": "#7dd3fc", "Ships": "#475569", "Aircraft": "#64748b",
+  "Machinery": "#6366f1", "Gas Turbines": "#818cf8", "Batteries": "#a78bfa",
+  "Packaged Medicaments": "#ec4899",
+  "Coffee": "#6f4e37", "Cocoa Beans": "#7b3f00", "Cocoa Paste": "#5c2e00",
+  "Tea": "#4d7c0f", "Cut Flowers": "#db2777", "Flowers": "#db2777",
+  "Sugar": "#f472b6", "Raw Sugar": "#f472b6", "Bananas": "#eab308", "Citrus": "#facc15",
+  "Wine": "#7f1d1d", "Beef": "#991b1b", "Sheep and Beef Meat": "#991b1b", "Pork": "#f43f5e",
+  "Fish": "#0d9488", "Shrimp": "#14b8a6",
+  "Soybeans": "#16a34a", "Soybean Meal": "#15803d", "Soybean Oil": "#22c55e",
+  "Corn": "#eab308", "Wheat": "#ca8a04", "Rice": "#d97706",
+  "Cotton Yarn": "#e5e7eb", "Textiles": "#cbd5e1", "Knit Sweaters": "#94a3b8",
+  "Knit T-Shirts": "#a1a1aa", "Non-Knit Suits": "#71717a", "Bed Linens": "#d6d3d1",
+  "Footwear": "#78350f", "Rubber": "#365314", "Cashews": "#a16207", "Sesame Seeds": "#b45309",
+  "Palm Oil": "#ca8a04", "Coconut Oil": "#d4d4d4", "Cellulose Pulp": "#84cc16",
+  "Sawn Wood": "#854d0e", "Paper": "#d6d3d1", "Furniture": "#92400e", "Cork": "#a8a29e",
+  "Milk and Dairy": "#eef2f5", "Wool": "#e7e5e4",
+  "Fertilizers": "#65a30d", "Phosphoric Acid": "#4d7c0f", "Olive Oil": "#556b2f",
+  "Titanium Ore": "#9ca3af", "Jewellery": "#fbbf24", "Watches": "#fcd34d",
+  "Perfumes": "#f0abfc", "Electricity": "#fde047", "Tobacco": "#78350f",
+  "Wind Turbines": "#38bdf8", "Other exports": "#cbd5e1"
+};
+
+// Approximate, illustrative top-export mixes (rounded, for gameplay —
+// not live trade statistics). Percentages sum to 100 per country.
+var TRADLE_DATA = [
+  { name: "Saudi Arabia", exports: [["Crude Petroleum",39],["Refined Petroleum",14],["Petrochemicals",11],["Ethylene Polymers",6],["Plastics",5],["Other exports",25]] },
+  { name: "Russia", exports: [["Crude Petroleum",23],["Refined Petroleum",14],["Petroleum Gas",12],["Coal",5],["Wheat",4],["Other exports",42]] },
+  { name: "Nigeria", exports: [["Crude Petroleum",74],["Petroleum Gas",11],["Refined Petroleum",3],["Cocoa Beans",2],["Other exports",10]] },
+  { name: "United Arab Emirates", exports: [["Crude Petroleum",24],["Gold",13],["Refined Petroleum",9],["Diamonds",5],["Broadcasting Equipment",4],["Other exports",45]] },
+  { name: "Kuwait", exports: [["Crude Petroleum",58],["Refined Petroleum",21],["Petrochemicals",7],["Other exports",14]] },
+  { name: "Iraq", exports: [["Crude Petroleum",91],["Refined Petroleum",2],["Other exports",7]] },
+  { name: "Qatar", exports: [["Petroleum Gas",63],["Crude Petroleum",14],["Ethylene Polymers",5],["Other exports",18]] },
+  { name: "Oman", exports: [["Crude Petroleum",44],["Petroleum Gas",11],["Refined Petroleum",7],["Other exports",38]] },
+  { name: "Angola", exports: [["Crude Petroleum",89],["Diamonds",5],["Refined Petroleum",1],["Other exports",5]] },
+  { name: "Algeria", exports: [["Petroleum Gas",34],["Crude Petroleum",22],["Refined Petroleum",12],["Other exports",32]] },
+  { name: "Venezuela", exports: [["Crude Petroleum",58],["Refined Petroleum",9],["Gold",8],["Iron Ore",4],["Other exports",21]] },
+  { name: "Norway", exports: [["Petroleum Gas",26],["Crude Petroleum",19],["Fish",8],["Refined Petroleum",5],["Other exports",42]] },
+  { name: "Chile", exports: [["Copper Ore",26],["Refined Copper",17],["Bananas",5],["Wine",4],["Fish",3],["Other exports",45]] },
+  { name: "Peru", exports: [["Copper Ore",24],["Gold",15],["Zinc Ore",4],["Refined Petroleum",4],["Coffee",3],["Other exports",50]] },
+  { name: "Zambia", exports: [["Refined Copper",39],["Copper Ore",29],["Cobalt",5],["Other exports",27]] },
+  { name: "Dem. Rep. Congo", exports: [["Copper Ore",30],["Cobalt",24],["Crude Petroleum",7],["Diamonds",6],["Other exports",33]] },
+  { name: "South Africa", exports: [["Gold",11],["Platinum",10],["Iron Ore",6],["Coal Briquettes",5],["Cars",5],["Other exports",63]] },
+  { name: "Botswana", exports: [["Diamonds",84],["Gold",3],["Other exports",13]] },
+  { name: "Ghana", exports: [["Gold",44],["Crude Petroleum",15],["Cocoa Beans",14],["Cocoa Paste",3],["Other exports",24]] },
+  { name: "Côte d'Ivoire", exports: [["Cocoa Beans",29],["Cocoa Paste",9],["Crude Petroleum",8],["Rubber",6],["Cashews",5],["Other exports",43]] },
+  { name: "Ethiopia", exports: [["Coffee",29],["Cut Flowers",10],["Gold",8],["Sesame Seeds",7],["Other exports",46]] },
+  { name: "Kenya", exports: [["Tea",19],["Cut Flowers",14],["Coffee",5],["Titanium Ore",4],["Other exports",58]] },
+  { name: "Colombia", exports: [["Crude Petroleum",24],["Coal Briquettes",11],["Coffee",7],["Refined Petroleum",4],["Gold",3],["Other exports",51]] },
+  { name: "Ecuador", exports: [["Crude Petroleum",29],["Bananas",12],["Shrimp",12],["Refined Petroleum",3],["Other exports",44]] },
+  { name: "Brazil", exports: [["Soybeans",13],["Iron Ore",9],["Crude Petroleum",8],["Raw Sugar",4],["Corn",4],["Other exports",62]] },
+  { name: "Argentina", exports: [["Soybean Meal",12],["Corn",10],["Soybean Oil",5],["Cars",4],["Wheat",4],["Other exports",65]] },
+  { name: "Bolivia", exports: [["Petroleum Gas",24],["Zinc Ore",11],["Gold",10],["Soybean Meal",6],["Other exports",49]] },
+  { name: "Paraguay", exports: [["Soybeans",24],["Electricity",12],["Beef",10],["Soybean Meal",7],["Other exports",47]] },
+  { name: "Uruguay", exports: [["Beef",19],["Soybeans",14],["Cellulose Pulp",10],["Other exports",57]] },
+  { name: "Mexico", exports: [["Cars",19],["Auto Parts",10],["Computers",7],["Crude Petroleum",5],["Delivery Trucks",4],["Other exports",55]] },
+  { name: "Canada", exports: [["Crude Petroleum",17],["Cars",7],["Gold",4],["Refined Petroleum",4],["Sawn Wood",3],["Other exports",65]] },
+  { name: "United States of America", exports: [["Refined Petroleum",5],["Crude Petroleum",5],["Cars",4],["Integrated Circuits",3],["Aircraft",3],["Other exports",80]] },
+  { name: "Germany", exports: [["Cars",13],["Auto Parts",6],["Packaged Medicaments",5],["Machinery",5],["Aircraft",3],["Other exports",68]] },
+  { name: "Japan", exports: [["Cars",14],["Auto Parts",5],["Integrated Circuits",4],["Machinery",4],["Ships",2],["Other exports",71]] },
+  { name: "South Korea", exports: [["Integrated Circuits",15],["Cars",8],["Refined Petroleum",5],["Ships",4],["Displays",4],["Other exports",64]] },
+  { name: "Taiwan", exports: [["Integrated Circuits",34],["Computers",8],["Displays",5],["Other exports",53]] },
+  { name: "China", exports: [["Broadcasting Equipment",9],["Computers",6],["Telephones",4],["Integrated Circuits",4],["Textiles",3],["Other exports",74]] },
+  { name: "Vietnam", exports: [["Broadcasting Equipment",14],["Telephones",11],["Footwear",6],["Textiles",5],["Computers",5],["Other exports",59]] },
+  { name: "Bangladesh", exports: [["Knit Sweaters",34],["Non-Knit Suits",19],["Knit T-Shirts",15],["Other exports",32]] },
+  { name: "Pakistan", exports: [["Non-Knit Suits",11],["Bed Linens",10],["Rice",8],["Knit T-Shirts",6],["Cotton Yarn",5],["Other exports",60]] },
+  { name: "India", exports: [["Refined Petroleum",14],["Diamonds",8],["Packaged Medicaments",5],["Jewellery",4],["Rice",3],["Other exports",66]] },
+  { name: "Indonesia", exports: [["Palm Oil",12],["Coal Briquettes",10],["Petroleum Gas",4],["Nickel",3],["Cars",3],["Other exports",68]] },
+  { name: "Malaysia", exports: [["Integrated Circuits",17],["Palm Oil",6],["Refined Petroleum",5],["Petroleum Gas",4],["Rubber",2],["Other exports",66]] },
+  { name: "Thailand", exports: [["Cars",8],["Computers",6],["Rubber",5],["Integrated Circuits",4],["Refined Petroleum",3],["Other exports",74]] },
+  { name: "Philippines", exports: [["Integrated Circuits",29],["Computers",5],["Coconut Oil",3],["Other exports",63]] },
+  { name: "Australia", exports: [["Iron Ore",24],["Coal Briquettes",14],["Petroleum Gas",10],["Gold",6],["Beef",3],["Other exports",43]] },
+  { name: "New Zealand", exports: [["Milk and Dairy",19],["Sheep and Beef Meat",12],["Wine",5],["Wool",3],["Other exports",61]] },
+  { name: "France", exports: [["Aircraft",8],["Cars",5],["Packaged Medicaments",5],["Wine",4],["Perfumes",3],["Other exports",75]] },
+  { name: "Italy", exports: [["Footwear",5],["Packaged Medicaments",5],["Cars",4],["Wine",3],["Furniture",3],["Other exports",80]] },
+  { name: "United Kingdom", exports: [["Cars",6],["Gas Turbines",4],["Gold",4],["Packaged Medicaments",4],["Crude Petroleum",3],["Other exports",79]] },
+  { name: "Spain", exports: [["Cars",12],["Auto Parts",6],["Refined Petroleum",4],["Olive Oil",3],["Citrus",2],["Other exports",73]] },
+  { name: "Portugal", exports: [["Cars",6],["Refined Petroleum",5],["Footwear",4],["Wine",3],["Cork",2],["Other exports",80]] },
+  { name: "Netherlands", exports: [["Refined Petroleum",6],["Computers",5],["Machinery",4],["Flowers",3],["Milk and Dairy",2],["Other exports",80]] },
+  { name: "Switzerland", exports: [["Gold",25],["Packaged Medicaments",20],["Watches",10],["Other exports",45]] },
+  { name: "Sweden", exports: [["Cars",8],["Machinery",5],["Iron Ore",3],["Paper",3],["Refined Petroleum",3],["Other exports",78]] },
+  { name: "Poland", exports: [["Cars",5],["Auto Parts",4],["Furniture",3],["Batteries",3],["Other exports",85]] },
+  { name: "Turkey", exports: [["Cars",6],["Gold",5],["Textiles",4],["Machinery",4],["Jewellery",3],["Other exports",78]] },
+  { name: "Egypt", exports: [["Refined Petroleum",8],["Crude Petroleum",5],["Gold",4],["Fertilizers",4],["Citrus",3],["Other exports",76]] },
+  { name: "Morocco", exports: [["Cars",20],["Fertilizers",12],["Phosphoric Acid",6],["Citrus",3],["Other exports",59]] },
+  { name: "Israel", exports: [["Diamonds",20],["Integrated Circuits",12],["Packaged Medicaments",8],["Other exports",60]] },
+  { name: "Cuba", exports: [["Tobacco",15],["Sugar",10],["Nickel",8],["Packaged Medicaments",5],["Other exports",62]] },
+  { name: "Iceland", exports: [["Fish",40],["Aluminium",30],["Other exports",30]] },
+  { name: "Finland", exports: [["Paper",10],["Sawn Wood",6],["Refined Petroleum",5],["Machinery",4],["Other exports",75]] },
+  { name: "Denmark", exports: [["Packaged Medicaments",12],["Pork",5],["Wind Turbines",5],["Other exports",78]] },
+  { name: "Ireland", exports: [["Packaged Medicaments",35],["Integrated Circuits",5],["Other exports",60]] },
+  { name: "Belgium", exports: [["Packaged Medicaments",10],["Diamonds",8],["Cars",5],["Other exports",77]] },
+  { name: "Greece", exports: [["Refined Petroleum",25],["Aluminium",4],["Olive Oil",3],["Other exports",68]] },
+  { name: "Singapore", exports: [["Refined Petroleum",10],["Integrated Circuits",9],["Gold",5],["Gas Turbines",3],["Other exports",73]] },
+  { name: "Bahrain", exports: [["Crude Petroleum",25],["Aluminium",15],["Refined Petroleum",10],["Other exports",50]] },
+  { name: "Mauritius", exports: [["Knit T-Shirts",20],["Sugar",10],["Fish",8],["Other exports",62]] },
+  { name: "Malta", exports: [["Packaged Medicaments",15],["Integrated Circuits",10],["Ships",8],["Other exports",67]] }
+];
+</script>
+<script>
+/* ============================================================
+   UTILS
+   ============================================================ */
+var Util = {};
+
+Util.normalize = function(s){
+  return String(s)
+    .toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+};
+
+// Builds a lookup keyed by normalized string -> canonical country record.
+// countryList: array of {name, lon, lat, feature?, noPolygon?}
+Util.buildIndex = function(countryList){
+  var byName = {};      // canonical name -> record
+  var lookup = {};       // normalized string -> record
+  countryList.forEach(function(c){
+    byName[c.name] = c;
+    lookup[Util.normalize(c.name)] = c;
+  });
+  Object.keys(ALIASES).forEach(function(key){
+    var target = ALIASES[key];
+    if (byName[target]) lookup[Util.normalize(key)] = byName[target];
+  });
+  return { byName: byName, lookup: lookup, list: countryList };
+};
+
+Util.levenshtein = function(a, b){
+  var m = a.length, n = b.length;
+  if (Math.abs(m - n) > 3) return 99; // fast reject, avoid huge DP for wildly different lengths
+  var dp = [];
+  for (var i = 0; i <= m; i++){ dp.push(new Array(n + 1).fill(0)); dp[i][0] = i; }
+  for (var j = 0; j <= n; j++) dp[0][j] = j;
+  for (i = 1; i <= m; i++){
+    for (j = 1; j <= n; j++){
+      var cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+};
+
+// Resolves free-text input to a country record: exact/alias match first,
+// then a light typo-tolerant fallback for near-misses.
+Util.resolveCountry = function(index, raw){
+  var n = Util.normalize(raw);
+  if (!n) return null;
+  if (index.lookup[n]) return index.lookup[n];
+  var best = null, bestDist = 3; // allow up to distance 2, tuned per length below
+  Object.keys(index.lookup).forEach(function(key){
+    if (Math.abs(key.length - n.length) > 2) return;
+    var maxAllowed = key.length <= 5 ? 1 : 2;
+    var d = Util.levenshtein(n, key);
+    if (d <= maxAllowed && d < bestDist){
+      bestDist = d;
+      best = index.lookup[key];
+    }
+  });
+  return best;
+};
+
+// Returns up to `limit` suggestions for the autocomplete dropdown,
+// prioritizing names/aliases that start with the query, then contain it.
+Util.suggest = function(index, raw, limit, excludeNames){
+  var n = Util.normalize(raw);
+  excludeNames = excludeNames || {};
+  if (!n) return [];
+  var starts = [], contains = [];
+  var seen = {};
+  index.list.forEach(function(c){
+    if (excludeNames[c.name]) return;
+    if (seen[c.name]) return;
+    var nn = Util.normalize(c.name);
+    if (nn.indexOf(n) === 0){ starts.push(c); seen[c.name] = 1; }
+    else if (nn.indexOf(n) > -1){ contains.push(c); seen[c.name] = 1; }
+  });
+  Object.keys(ALIASES).forEach(function(key){
+    var nk = Util.normalize(key);
+    var target = index.byName[ALIASES[key]];
+    if (!target || excludeNames[target.name] || seen[target.name]) return;
+    if (nk.indexOf(n) === 0){ starts.push(target); seen[target.name] = 1; }
+  });
+  starts.sort(function(a, b){ return a.name.length - b.name.length; });
+  contains.sort(function(a, b){ return a.name.length - b.name.length; });
+  return starts.concat(contains).slice(0, limit);
+};
+
+/* ---- Great-circle geo math ---- */
+Util.toRad = function(d){ return d * Math.PI / 180; };
+Util.toDeg = function(r){ return r * 180 / Math.PI; };
+var EARTH_R_KM = 6371;
+var MAX_DIST_KM = Math.PI * EARTH_R_KM; // ~20015km, antipodal distance
+
+Util.haversineKm = function(lat1, lon1, lat2, lon2){
+  var dLat = Util.toRad(lat2 - lat1);
+  var dLon = Util.toRad(lon2 - lon1);
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(Util.toRad(lat1)) * Math.cos(Util.toRad(lat2)) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return EARTH_R_KM * c;
+};
+
+Util.bearingDeg = function(lat1, lon1, lat2, lon2){
+  var y = Math.sin(Util.toRad(lon2 - lon1)) * Math.cos(Util.toRad(lat2));
+  var x = Math.cos(Util.toRad(lat1)) * Math.sin(Util.toRad(lat2)) -
+          Math.sin(Util.toRad(lat1)) * Math.cos(Util.toRad(lat2)) * Math.cos(Util.toRad(lon2 - lon1));
+  var brng = Util.toDeg(Math.atan2(y, x));
+  return (brng + 360) % 360;
+};
+
+var COMPASS_DIRS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+Util.compassFromBearing = function(brng){
+  return COMPASS_DIRS[Math.round(brng / 22.5) % 16];
+};
+
+Util.proximityPct = function(distKm){
+  var p = 100 * (1 - distKm / MAX_DIST_KM);
+  return Math.max(0, Math.round(p));
+};
+
+/* ---- Globle heat color: deep red (very close) -> blue (very far) ---- */
+var HEAT_STOPS = [
+  { t: 0,    c: [196, 30, 40]  },
+  { t: 0.10, c: [224, 82, 38]  },
+  { t: 0.28, c: [235, 149, 42] },
+  { t: 0.50, c: [232, 205, 74] },
+  { t: 0.75, c: [140, 176, 189]},
+  { t: 1,    c: [63, 92, 150]  }
+];
+Util.colorForDistance = function(distKm){
+  var t = Math.max(0, Math.min(1, distKm / MAX_DIST_KM));
+  for (var i = 0; i < HEAT_STOPS.length - 1; i++){
+    var s0 = HEAT_STOPS[i], s1 = HEAT_STOPS[i + 1];
+    if (t >= s0.t && t <= s1.t){
+      var lt = (t - s0.t) / (s1.t - s0.t);
+      var r = Math.round(s0.c[0] + (s1.c[0] - s0.c[0]) * lt);
+      var g = Math.round(s0.c[1] + (s1.c[1] - s0.c[1]) * lt);
+      var b = Math.round(s0.c[2] + (s1.c[2] - s0.c[2]) * lt);
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+  }
+  var last = HEAT_STOPS[HEAT_STOPS.length - 1].c;
+  return "rgb(" + last.join(",") + ")";
+};
+
+/* ---- Category color for Tradle treemap (curated map, hash fallback) ---- */
+Util.colorForCategory = function(name){
+  if (CATEGORY_COLORS[name]) return CATEGORY_COLORS[name];
+  var h = 0;
+  for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  var hue = h % 360;
+  return "hsl(" + hue + ", 52%, 58%)";
+};
+
+/* ---- Squarified treemap layout ----
+   items: [{name, value}] (any positive numbers; need not sum to 100)
+   Returns [{x,y,w,h,name,value}] tiling the rect (x,y,w,h). */
+Util.squarify = function(items, x, y, w, h){
+  function worstRatio(row, side){
+    var rowArea = 0;
+    for (var i = 0; i < row.length; i++) rowArea += row[i].area;
+    var rowLength = rowArea / side;
+    var max = -Infinity;
+    for (i = 0; i < row.length; i++){
+      var s = row[i].area / rowLength;
+      var ratio = Math.max(s / rowLength, rowLength / s);
+      if (ratio > max) max = ratio;
+    }
+    return max;
+  }
+
+  var sorted = items.slice().sort(function(a, b){ return b.value - a.value; });
+  var total = 0;
+  sorted.forEach(function(c){ total += c.value; });
+  var area = w * h;
+  sorted.forEach(function(c){ c.area = (c.value / total) * area; });
+
+  var rects = [];
+  var remaining = sorted.slice();
+  var rx = x, ry = y, rw = w, rh = h;
+
+  while (remaining.length){
+    var side = Math.min(rw, rh);
+    var row = [remaining[0]];
+    var bestRatio = worstRatio(row, side);
+    var i = 1;
+    while (i < remaining.length){
+      var testRow = row.concat([remaining[i]]);
+      var ratio = worstRatio(testRow, side);
+      if (ratio <= bestRatio){ row = testRow; bestRatio = ratio; i++; }
+      else break;
+    }
+    var rowArea = 0;
+    row.forEach(function(r){ rowArea += r.area; });
+    var rowLength = rowArea / side;
+    var offset = 0;
+    if (rw >= rh){
+      row.forEach(function(item){
+        var itemH = item.area / rowLength;
+        rects.push({ x: rx, y: ry + offset, w: rowLength, h: itemH, name: item.name, value: item.value });
+        offset += itemH;
+      });
+      rx += rowLength; rw -= rowLength;
+    } else {
+      row.forEach(function(item){
+        var itemW = item.area / rowLength;
+        rects.push({ x: rx + offset, y: ry, w: itemW, h: rowLength, name: item.name, value: item.value });
+        offset += itemW;
+      });
+      ry += rowLength; rh -= rowLength;
+    }
+    remaining = remaining.slice(row.length);
+  }
+  return rects;
+};
+
+Util.pick = function(arr){ return arr[Math.floor(Math.random() * arr.length)]; };
+
+Util.formatKm = function(km){
+  if (km < 10) return "<10 km";
+  return Math.round(km).toLocaleString() + " km";
+};
+</script>
+<script>
+/* ============================================================
+   GLOBLE
+   ============================================================ */
+var Globle = (function(){
+
+  var svg, gCountries, gGraticule, gSphere, projection, path, defs;
+  var W = 0, H = 0, baseScale = 0;
+  var countryIndex = null;         // Util.buildIndex over valid Globle countries
+  var featuresAll = [];            // every decoded feature (for rendering, incl. excluded ones)
+  var target = null;               // current mystery country record
+  var guesses = [];                // [{name, distKm, bearing, correct}]
+  var guessedNames = {};           // name -> true (prevents duplicate guesses)
+  var solved = false;
+
+  var stats = { played: 0, wins: 0, streak: 0, bestStreak: 0, dist: {} };
+
+  var activePointers = {};         // pointerId -> {x,y}
+  var pinchStartDist = 0, pinchStartScale = 0;
+  var dragLast = null;
+
+  var MIN_SCALE_MULT = 0.55, MAX_SCALE_MULT = 3.2;
+
+  function stageEl(){ return document.getElementById("globle-stage"); }
+
+  function computeLayout(){
+    var rect = stageEl().getBoundingClientRect();
+    W = Math.max(1, Math.round(rect.width));
+    H = Math.max(1, Math.round(rect.height));
+    svg.attr("viewBox", "0 0 " + W + " " + H);
+    baseScale = Math.min(W, H) / 2 - 10;
+    if (projection){
+      var curMult = projection.scale() / (projection._base || baseScale);
+      projection._base = baseScale;
+      projection.translate([W / 2, H / 2]).scale(baseScale * clampMult(curMult || 1));
+      redraw();
+    }
+  }
+
+  function clampMult(m){ return Math.max(MIN_SCALE_MULT, Math.min(MAX_SCALE_MULT, m)); }
+
+  function setup(){
+    svg = d3.select("#globle-svg");
+    svg.selectAll("*").remove();
+    defs = svg.append("defs");
+    var grad = defs.append("radialGradient").attr("id", "oceanGrad").attr("cx", "42%").attr("cy", "38%");
+    grad.append("stop").attr("offset", "0%").attr("stop-color", "#1E344F");
+    grad.append("stop").attr("offset", "100%").attr("stop-color", "#0A1420");
+
+    projection = d3.geoOrthographic().clipAngle(90).precision(0.3);
+    path = d3.geoPath(projection);
+
+    gSphere = svg.append("path").attr("class", "sphere-bg");
+    gGraticule = svg.append("path").attr("class", "graticule");
+    gCountries = svg.append("g");
+
+    computeLayout();
+    projection.rotate([-10, -18, 0]);
+    projection.scale(baseScale);
+    projection._base = baseScale;
+
+    wirePointerEvents();
+    window.addEventListener("resize", debounce(computeLayout, 120));
+  }
+
+  function debounce(fn, ms){
+    var t;
+    return function(){ clearTimeout(t); t = setTimeout(fn, ms); };
+  }
+
+  function redraw(){
+    gSphere.attr("d", path({ type: "Sphere" }));
+    gGraticule.attr("d", path(d3.geoGraticule10()));
+    gCountries.selectAll("path.country").attr("d", path);
+  }
+
+  function renderFeatures(){
+    var sel = gCountries.selectAll("path.country").data(featuresAll, function(d){ return d.properties.name; });
+    sel.enter().append("path")
+      .attr("class", "country")
+      .attr("fill", "#1B2E45")
+      .merge(sel)
+      .attr("d", path);
+  }
+
+  function fillFor(name){
+    if (target && name === target.name && solved) return "#2F9E6E";
+    var g = guessedNames[name];
+    return g ? g.color : "#1B2E45";
+  }
+
+  function repaintCountries(){
+    gCountries.selectAll("path.country").attr("fill", function(d){ return fillFor(d.properties.name); });
+  }
+
+  /* ---- pointer-driven rotate + pinch zoom (no library gesture deps) ---- */
+  function wirePointerEvents(){
+    var el = svg.node();
+    el.style.touchAction = "none";
+
+    el.addEventListener("pointerdown", function(ev){
+      el.setPointerCapture(ev.pointerId);
+      activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var ids = Object.keys(activePointers);
+      if (ids.length === 1){
+        dragLast = { x: ev.clientX, y: ev.clientY };
+      } else if (ids.length === 2){
+        pinchStartDist = pointerDist();
+        pinchStartScale = projection.scale();
+        dragLast = null;
+      }
+    });
+
+    el.addEventListener("pointermove", function(ev){
+      if (!activePointers[ev.pointerId]) return;
+      activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var ids = Object.keys(activePointers);
+      if (ids.length === 1 && dragLast){
+        var dx = ev.clientX - dragLast.x, dy = ev.clientY - dragLast.y;
+        dragLast = { x: ev.clientX, y: ev.clientY };
+        var k = 90 / projection.scale();
+        var r = projection.rotate();
+        var newLambda = r[0] + dx * k;
+        var newPhi = Math.max(-90, Math.min(90, r[1] - dy * k));
+        projection.rotate([newLambda, newPhi, r[2] || 0]);
+        redraw();
+      } else if (ids.length === 2){
+        var d = pointerDist();
+        if (pinchStartDist > 10){
+          var mult = clampMult((pinchStartScale * (d / pinchStartDist)) / baseScale);
+          projection.scale(baseScale * mult);
+          redraw();
+        }
+      }
+    });
+
+    function endPointer(ev){
+      delete activePointers[ev.pointerId];
+      var ids = Object.keys(activePointers);
+      if (ids.length === 1){
+        var id = ids[0];
+        dragLast = { x: activePointers[id].x, y: activePointers[id].y };
+      } else {
+        dragLast = null;
+      }
+    }
+    el.addEventListener("pointerup", endPointer);
+    el.addEventListener("pointercancel", endPointer);
+    el.addEventListener("pointerleave", function(ev){ if (Object.keys(activePointers).length <= 1) endPointer(ev); });
+
+    el.addEventListener("wheel", function(ev){
+      ev.preventDefault();
+      var mult = clampMult((projection.scale() / baseScale) * (ev.deltaY < 0 ? 1.12 : 0.89));
+      projection.scale(baseScale * mult);
+      redraw();
+    }, { passive: false });
+
+    function pointerDist(){
+      var pts = Object.values(activePointers);
+      if (pts.length < 2) return 0;
+      var dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+  }
+
+  function zoomBy(factor){
+    var mult = clampMult((projection.scale() / baseScale) * factor);
+    projection.scale(baseScale * mult);
+    redraw();
+  }
+
+  function rotateTo(lon, lat, duration){
+    var r0 = projection.rotate();
+    var targetLambda = -lon, targetPhi = -lat;
+    var dl = ((targetLambda - r0[0] + 540) % 360) - 180;
+    var d3trans = d3.transition().duration(duration == null ? 700 : duration).ease(d3.easeCubicInOut);
+    d3trans.tween("rotate", function(){
+      var interpL = d3.interpolateNumber(r0[0], r0[0] + dl);
+      var interpP = d3.interpolateNumber(r0[1], targetPhi);
+      return function(t){
+        projection.rotate([interpL(t), interpP(t), r0[2] || 0]);
+        redraw();
+      };
+    });
+  }
+
+  /* ---- game flow ---- */
+  function pickTarget(excludeName){
+    var pool = countryIndex.list;
+    var choice;
+    do { choice = Util.pick(pool); } while (pool.length > 1 && excludeName && choice.name === excludeName);
+    return choice;
+  }
+
+  function setGiveupButton(state){
+    var btn = document.getElementById("globle-giveup");
+    if (!btn) return;
+    btn.textContent = state === "solved" ? "New round" : "Give up";
+  }
+
+  function resetRound(){
+    solved = false;
+    guesses = [];
+    guessedNames = {};
+    target = pickTarget(target && target.name);
+    document.getElementById("globle-guesses").innerHTML = "";
+    document.getElementById("globle-guess-count").textContent = "0 guesses";
+    document.getElementById("globle-guess-count").classList.remove("warn");
+    document.getElementById("globle-msg").textContent = "";
+    gCountries.selectAll("path.country").classed("target-reveal", false);
+    setGiveupButton("playing");
+    repaintCountries();
+    var startLon = Math.random() * 360 - 180;
+    projection.rotate([-startLon, -16, 0]);
+    zoomBy(1 / (projection.scale() / baseScale));
+    redraw();
+  }
+
+  function renderGuessRow(g){
+    var list = document.getElementById("globle-guesses");
+    var row = document.createElement("div");
+    row.className = "guess-row" + (g.correct ? " correct" : "");
+    var needleSvg = '<svg class="needle" viewBox="0 0 24 24" style="transform:rotate(' + g.bearing.toFixed(0) + 'deg)">' +
+      '<path d="M12 2 L16 14 L12 11 L8 14 Z" fill="' + (g.correct ? "#2F9E6E" : "#E4C558") + '"/></svg>';
+    row.innerHTML =
+      '<span class="guess-num">' + g.index + '</span>' +
+      '<span class="heat-chip" style="background:' + g.color + '"></span>' +
+      '<span class="guess-name">' + g.name + '</span>' +
+      (g.correct ? '<span class="guess-dist">🎯 hit</span>' : (needleSvg + '<span class="guess-dist">' + Util.formatKm(g.distKm) + '</span>'));
+    list.insertBefore(row, list.firstChild);
+  }
+
+  function updateStatsAfterRound(won){
+    stats.played++;
+    if (won){
+      stats.wins++;
+      stats.streak++;
+      stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
+      var n = guesses.length;
+      stats.dist[n] = (stats.dist[n] || 0) + 1;
+    } else {
+      stats.streak = 0;
+    }
+  }
+
+  function openWin(won){
+    document.getElementById("globle-input").blur();
+    var emoji = document.getElementById("win-emoji");
+    var country = document.getElementById("win-country");
+    var meta = document.getElementById("win-meta");
+    emoji.textContent = won ? "🎉" : "🌍";
+    country.textContent = target.name;
+    meta.textContent = won
+      ? ("Found in " + guesses.length + " guess" + (guesses.length === 1 ? "" : "es") + ".")
+      : "Revealed — better luck this round.";
+    document.getElementById("win-again").onclick = function(){ App.closeOverlay("win-overlay"); resetRound(); };
+    App.openOverlay("win-overlay");
+  }
+
+  function handleGuess(raw){
+    var msg = document.getElementById("globle-msg");
+    msg.className = "inline-msg";
+    if (solved) return;
+    var input = raw.trim();
+    if (!input){ return; }
+    var rec = Util.resolveCountry(countryIndex, input);
+    if (!rec){
+      msg.textContent = "Not a recognized country — check the spelling.";
+      msg.className = "inline-msg err";
+      return;
+    }
+    if (guessedNames[rec.name]){
+      msg.textContent = rec.name + " — already guessed.";
+      msg.className = "inline-msg err";
+      return;
+    }
+    var distKm = Util.haversineKm(rec.lat, rec.lon, target.lat, target.lon);
+    var bearing = Util.bearingDeg(rec.lat, rec.lon, target.lat, target.lon);
+    var correct = rec.name === target.name;
+    var color = correct ? "#2F9E6E" : Util.colorForDistance(distKm);
+    var g = { index: guesses.length + 1, name: rec.name, distKm: distKm, bearing: bearing, color: color, correct: correct };
+    guesses.push(g);
+    guessedNames[rec.name] = g;
+    renderGuessRow(g);
+    document.getElementById("globle-guess-count").textContent = guesses.length + " guess" + (guesses.length === 1 ? "" : "es");
+    if (guesses.length >= 8) document.getElementById("globle-guess-count").classList.add("warn");
+    repaintCountries();
+    rotateTo(rec.lon, rec.lat, 650);
+
+    document.getElementById("globle-input").value = "";
+    App.hideAutocomplete("globle");
+
+    if (correct){
+      solved = true;
+      setGiveupButton("solved");
+      updateStatsAfterRound(true);
+      setTimeout(function(){ openWin(true); }, 550);
+    }
+  }
+
+  function giveUp(){
+    if (solved || !target) return;
+    solved = true;
+    setGiveupButton("solved");
+    gCountries.selectAll("path.country")
+      .classed("target-reveal", function(d){ return d.properties.name === target.name; });
+    rotateTo(target.lon, target.lat, 700);
+    updateStatsAfterRound(false);
+    setTimeout(function(){ openWin(false); }, 550);
+  }
+
+  function giveUpOrNewRound(){
+    if (solved) resetRound();
+    else giveUp();
+  }
+
+  var initialized = false;
+
+  return {
+    init: function(worldData){
+      featuresAll = worldData.features;
+      countryIndex = Util.buildIndex(worldData.globleCountries);
+
+      // init() can run more than once (e.g. a failed load followed by a
+      // successful retry) — only wire the globe/DOM and event listeners
+      // the first time; later calls just reload data and re-render.
+      if (initialized){
+        renderFeatures();
+        resetRound();
+        return;
+      }
+      initialized = true;
+
+      setup();
+      renderFeatures();
+      target = pickTarget(null);
+      redraw();
+      repaintCountries();
+
+      document.getElementById("globle-zoom-in").onclick = function(){ zoomBy(1.25); };
+      document.getElementById("globle-zoom-out").onclick = function(){ zoomBy(0.8); };
+      document.getElementById("globle-recenter").onclick = function(){
+        rotateTo(Math.random() * 360 - 180, -16, 500);
+        zoomBy(1 / (projection.scale() / baseScale));
+      };
+
+      var input = document.getElementById("globle-input");
+      var submit = document.getElementById("globle-submit");
+      submit.onclick = function(){ handleGuess(input.value); };
+      input.addEventListener("keydown", function(ev){
+        if (ev.key === "Enter"){ handleGuess(input.value); }
+      });
+      input.addEventListener("input", function(){
+        App.renderAutocomplete("globle", countryIndex, input.value, guessedNames, function(name){
+          input.value = name;
+          handleGuess(name);
+        });
+      });
+      input.addEventListener("focus", function(){
+        App.renderAutocomplete("globle", countryIndex, input.value, guessedNames, function(name){
+          input.value = name; handleGuess(name);
+        });
+      });
+    },
+    giveUp: giveUp,
+    giveUpOrNewRound: giveUpOrNewRound,
+    newRound: resetRound,
+    getStats: function(){ return stats; },
+    resetStats: function(){ stats = { played: 0, wins: 0, streak: 0, bestStreak: 0, dist: {} }; }
+  };
+})();
+</script>
+<script>
+/* ============================================================
+   TRADLE
+   ============================================================ */
+var Tradle = (function(){
+
+  var MAX_GUESSES = 6;
+  var countryIndex = null;     // broad index: map countries + extras (for guessing)
+  var answerPool = [];         // TRADLE_DATA entries resolved with lon/lat
+  var target = null;
+  var guesses = [];
+  var guessedNames = {};
+  var over = false;
+
+  var stats = { played: 0, wins: 0, streak: 0, bestStreak: 0, dist: {} };
+
+  function buildAnswerPool(worldIndex){
+    var pool = [];
+    var missing = [];
+    TRADLE_DATA.forEach(function(entry){
+      // Exact match first; fall back to normalized lookup so accent/
+      // punctuation differences between data sources can't silently
+      // drop a country from the answer pool.
+      var rec = worldIndex.byName[entry.name] || worldIndex.lookup[Util.normalize(entry.name)];
+      if (!rec){ missing.push(entry.name); return; }
+      pool.push({ name: entry.name, lon: rec.lon, lat: rec.lat, exports: entry.exports });
+    });
+    if (missing.length) console.warn("Tradle: could not resolve coordinates for:", missing);
+    return pool;
+  }
+
+  function renderTreemap(){
+    var wrap = document.getElementById("treemap-wrap");
+    wrap.querySelectorAll(".tm-rect, .tm-tap-label").forEach(function(n){ n.remove(); });
+    var items = target.exports.map(function(e){ return { name: e[0], value: e[1], pct: e[1] }; });
+    var rects = Util.squarify(items, 0, 0, 100, 100);
+    rects.forEach(function(r){
+      var el = document.createElement("div");
+      var areaPct = r.w * r.h / 100; // % of total area (since w,h are already in % units, w*h/100 normalizes)
+      el.className = "tm-rect" + (areaPct < 4.2 ? " tiny" : "");
+      el.style.left = r.x + "%";
+      el.style.top = r.y + "%";
+      el.style.width = r.w + "%";
+      el.style.height = r.h + "%";
+      el.style.background = Util.colorForCategory(r.name);
+      el.innerHTML = '<div class="tm-cat">' + r.name + '</div><div class="tm-pct">' + r.value + '%</div>';
+      el.addEventListener("pointerdown", function(){ showTapLabel(el, r.name, r.value); });
+      wrap.appendChild(el);
+    });
+  }
+
+  function showTapLabel(el, name, pct){
+    var wrap = document.getElementById("treemap-wrap");
+    wrap.querySelectorAll(".tm-tap-label").forEach(function(n){ n.remove(); });
+    var lbl = document.createElement("div");
+    lbl.className = "tm-tap-label";
+    lbl.textContent = name + " — " + pct + "%";
+    var rect = el.getBoundingClientRect();
+    var wrapRect = wrap.getBoundingClientRect();
+    lbl.style.left = (rect.left - wrapRect.left + rect.width / 2) + "px";
+    lbl.style.top = (rect.top - wrapRect.top) + "px";
+    wrap.appendChild(lbl);
+    setTimeout(function(){ if (lbl.parentNode) lbl.parentNode.removeChild(lbl); }, 1600);
+  }
+
+  function renderSlots(){
+    var wrap = document.getElementById("tradle-slots");
+    wrap.innerHTML = "";
+    for (var i = 0; i < MAX_GUESSES; i++){
+      var s = document.createElement("div");
+      s.className = "slot";
+      wrap.appendChild(s);
+    }
+  }
+
+  function markSlot(i, cls){
+    var wrap = document.getElementById("tradle-slots");
+    var slot = wrap.children[i];
+    if (slot) slot.className = "slot used" + (cls ? " " + cls : "");
+  }
+
+  function renderGuessRow(g){
+    var list = document.getElementById("tradle-guesses");
+    var row = document.createElement("div");
+    row.className = "tr-row" + (g.correct ? " correct" : "");
+    var barColor = g.correct ? "var(--good)" : (g.proximity >= 70 ? "var(--hot)" : (g.proximity >= 40 ? "var(--brass)" : "var(--ink-text-faint)"));
+    var needleSvg = '<svg class="needle" viewBox="0 0 24 24" style="transform:rotate(' + g.bearing.toFixed(0) + 'deg)">' +
+      '<path d="M12 2 L16 14 L12 11 L8 14 Z" fill="' + (g.correct ? "#2F9E6E" : "#E4C558") + '"/></svg>';
+    row.innerHTML =
+      '<span class="guess-num">' + g.index + '</span>' +
+      '<span class="guess-name" style="flex:1;">' + g.name + '</span>' +
+      (g.correct ? '' : needleSvg) +
+      '<span class="guess-dist" style="width:auto;">' + (g.correct ? "🎯" : Util.formatKm(g.distKm)) + '</span>' +
+      '<div class="tr-bar-wrap"><div class="tr-bar" style="width:' + g.proximity + '%; background:' + barColor + '"></div></div>' +
+      '<span class="guess-dist" style="width:38px;">' + g.proximity + '%</span>';
+    list.insertBefore(row, list.firstChild);
+  }
+
+  function updateStatsAfterRound(won){
+    stats.played++;
+    if (won){
+      stats.wins++;
+      stats.streak++;
+      stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
+      var n = guesses.length;
+      stats.dist[n] = (stats.dist[n] || 0) + 1;
+    } else {
+      stats.streak = 0;
+    }
+  }
+
+  function endRound(won){
+    document.getElementById("tradle-input").blur();
+    over = true;
+    var banner = document.getElementById("tradle-reveal");
+    banner.classList.add("show");
+    banner.classList.toggle("fail", !won);
+    document.getElementById("tradle-reveal-name").textContent = target.name;
+    document.getElementById("tradle-reveal-sub").textContent = won
+      ? ("Solved in " + guesses.length + " guess" + (guesses.length === 1 ? "" : "es") + ".")
+      : "Out of guesses — that's how it goes sometimes.";
+    updateStatsAfterRound(won);
+
+    var emoji = document.getElementById("win-emoji");
+    var country = document.getElementById("win-country");
+    var meta = document.getElementById("win-meta");
+    emoji.textContent = won ? "🎉" : "📦";
+    country.textContent = target.name;
+    meta.textContent = won
+      ? ("Solved in " + guesses.length + " guess" + (guesses.length === 1 ? "" : "es") + ".")
+      : "Out of guesses this round.";
+    document.getElementById("win-again").onclick = function(){ App.closeOverlay("win-overlay"); startRound(); };
+    setTimeout(function(){ App.openOverlay("win-overlay"); }, won ? 500 : 150);
+  }
+
+  function handleGuess(raw){
+    var msg = document.getElementById("tradle-msg");
+    msg.className = "inline-msg";
+    if (over) return;
+    var input = raw.trim();
+    if (!input) return;
+    var rec = Util.resolveCountry(countryIndex, input);
+    if (!rec){
+      msg.textContent = "Not a recognized country — check the spelling.";
+      msg.className = "inline-msg err";
+      return;
+    }
+    if (guessedNames[rec.name]){
+      msg.textContent = rec.name + " — already guessed.";
+      msg.className = "inline-msg err";
+      return;
+    }
+    var distKm = Util.haversineKm(rec.lat, rec.lon, target.lat, target.lon);
+    var bearing = Util.bearingDeg(rec.lat, rec.lon, target.lat, target.lon);
+    var correct = rec.name === target.name;
+    var proximity = correct ? 100 : Util.proximityPct(distKm);
+    var g = { index: guesses.length + 1, name: rec.name, distKm: distKm, bearing: bearing, proximity: proximity, correct: correct };
+    guesses.push(g);
+    guessedNames[rec.name] = g;
+    renderGuessRow(g);
+    markSlot(g.index - 1, correct ? "correct" : (proximity >= 70 ? "hot" : (proximity >= 40 ? "warm" : "")));
+
+    var left = MAX_GUESSES - guesses.length;
+    document.getElementById("tradle-guess-count").textContent = correct ? "solved!" : (left + " left");
+    if (left <= 2 && !correct) document.getElementById("tradle-guess-count").classList.add("warn");
+
+    document.getElementById("tradle-input").value = "";
+    App.hideAutocomplete("tradle");
+
+    if (correct){
+      endRound(true);
+    } else if (guesses.length >= MAX_GUESSES){
+      endRound(false);
+    }
+  }
+
+  function startRound(){
+    over = false;
+    guesses = [];
+    guessedNames = {};
+    target = Util.pick(answerPool);
+    document.getElementById("tradle-guesses").innerHTML = "";
+    document.getElementById("tradle-msg").textContent = "";
+    document.getElementById("tradle-guess-count").textContent = MAX_GUESSES + " left";
+    document.getElementById("tradle-guess-count").classList.remove("warn");
+    document.getElementById("tradle-reveal").classList.remove("show", "fail");
+    renderSlots();
+    renderTreemap();
+  }
+
+  var initialized = false;
+
+  return {
+    init: function(worldData){
+      var poolCountries = worldData.globleCountries.concat(EXTRA_COUNTRIES.map(function(e){
+        return { name: e.name, lon: e.lon, lat: e.lat, feature: null };
+      }));
+      countryIndex = Util.buildIndex(poolCountries);
+      answerPool = buildAnswerPool(countryIndex);
+      document.getElementById("tradle-veil").classList.add("hide");
+
+      // See Globle.init for why this guard exists (safe re-entry on retry).
+      if (initialized){ startRound(); return; }
+      initialized = true;
+
+      startRound();
+
+      document.getElementById("tradle-reveal-again").onclick = function(){ startRound(); };
+
+      var input = document.getElementById("tradle-input");
+      var submit = document.getElementById("tradle-submit");
+      submit.onclick = function(){ handleGuess(input.value); };
+      input.addEventListener("keydown", function(ev){
+        if (ev.key === "Enter"){ handleGuess(input.value); }
+      });
+      input.addEventListener("input", function(){
+        App.renderAutocomplete("tradle", countryIndex, input.value, guessedNames, function(name){
+          input.value = name; handleGuess(name);
+        });
+      });
+      input.addEventListener("focus", function(){
+        App.renderAutocomplete("tradle", countryIndex, input.value, guessedNames, function(name){
+          input.value = name; handleGuess(name);
+        });
+      });
+    },
+    reveal: function(){ if (!over) endRound(false); },
+    newRound: startRound,
+    getStats: function(){ return stats; },
+    resetStats: function(){ stats = { played: 0, wins: 0, streak: 0, bestStreak: 0, dist: {} }; }
+  };
+})();
+</script>
+<script>
+/* ============================================================
+   BOOT / SHARED APP SHELL
+   ============================================================ */
+var App = (function(){
+
+  var activeTab = "globle";
+  var acSelectedIdx = -1;
+
+  function switchTab(tab){
+    if (tab === activeTab) return;
+    activeTab = tab;
+    document.querySelectorAll(".tab-btn").forEach(function(b){
+      b.classList.toggle("active", b.dataset.tab === tab);
+    });
+    document.querySelector(".tab-group").setAttribute("data-active", tab);
+    document.getElementById("panel-globle").classList.toggle("active", tab === "globle");
+    document.getElementById("panel-tradle").classList.toggle("active", tab === "tradle");
+    hideAutocomplete("globle"); hideAutocomplete("tradle");
+    // Blur both inputs so the on-screen keyboard isn't left bound to a
+    // now-hidden panel (typing would otherwise go nowhere visible).
+    var gi = document.getElementById("globle-input"), ti = document.getElementById("tradle-input");
+    if (gi) gi.blur();
+    if (ti) ti.blur();
+  }
+
+  function renderAutocomplete(gameKey, index, query, excludeMap, onSelect){
+    var box = document.getElementById(gameKey + "-ac");
+    var q = query.trim();
+    if (!q){ box.classList.remove("show"); box.innerHTML = ""; return; }
+    var results = Util.suggest(index, q, 6, excludeMap);
+    if (!results.length){
+      box.innerHTML = '<div class="ac-empty">No matching country</div>';
+      box.classList.add("show");
+      return;
+    }
+    box.innerHTML = "";
+    results.forEach(function(rec){
+      var item = document.createElement("div");
+      item.className = "ac-item";
+      item.innerHTML = highlightMatch(rec.name, q);
+      item.addEventListener("pointerdown", function(ev){
+        ev.preventDefault();
+        onSelect(rec.name);
+      });
+      box.appendChild(item);
+    });
+    box.classList.add("show");
+  }
+
+  function highlightMatch(name, q){
+    var norm = Util.normalize(name);
+    var nq = Util.normalize(q);
+    var idx = norm.indexOf(nq);
+    if (idx === -1) return name;
+    // map normalized index back approximately (names rarely diverge from normalized form)
+    var before = name.slice(0, idx);
+    var match = name.slice(idx, idx + nq.length);
+    var after = name.slice(idx + nq.length);
+    return before + "<b>" + match + "</b>" + after;
+  }
+
+  function hideAutocomplete(gameKey){
+    var box = document.getElementById(gameKey + "-ac");
+    box.classList.remove("show");
+    box.innerHTML = "";
+  }
+
+  function openOverlay(id){ document.getElementById(id).classList.add("show"); }
+  function closeOverlay(id){ document.getElementById(id).classList.remove("show"); }
+
+  function fmtPct(a, b){ return b ? Math.round((a / b) * 100) + "%" : "—"; }
+
+  function renderStats(){
+    var isGlobal = activeTab === "globle";
+    var s = isGlobal ? Globle.getStats() : Tradle.getStats();
+    document.getElementById("stats-title").textContent = (isGlobal ? "Globle" : "Tradle") + " stats";
+    var grid = document.getElementById("stats-grid");
+    grid.innerHTML = "";
+    var boxes = [
+      ["Played", s.played],
+      ["Win %", fmtPct(s.wins, s.played)],
+      ["Streak", s.streak],
+      ["Best streak", s.bestStreak],
+      ["Wins", s.wins],
+      ["Avg. guesses", avgGuesses(s.dist)]
+    ];
+    boxes.forEach(function(b){
+      var box = document.createElement("div");
+      box.className = "stat-box";
+      box.innerHTML = '<div class="stat-num">' + b[1] + '</div><div class="stat-label">' + b[0] + '</div>';
+      grid.appendChild(box);
+    });
+  }
+
+  function avgGuesses(dist){
+    var total = 0, count = 0;
+    Object.keys(dist).forEach(function(k){ total += k * dist[k]; count += dist[k]; });
+    return count ? (total / count).toFixed(1) : "—";
+  }
+
+  var HELP_CONTENT = {
+    globle: {
+      sub: "Guess the mystery country using color, distance and direction.",
+      items: [
+        ["🎨", "<b>Color is your clue.</b> Every guess paints that country on the map — check the Close→Far bar under the header. Deep red means very close to the mystery country, blue means far away."],
+        ["🧭", "<b>Distance &amp; direction.</b> Each guess also shows the exact distance and a needle pointing toward the answer — use it to triangulate."],
+        ["♾️", "<b>Unlimited guesses.</b> Take your time. There's no daily limit either — play as many rounds as you like."],
+        ["🤏", "<b>Move the globe.</b> Drag to rotate, pinch or use +/– to zoom."],
+        ["🏳️", "<b>Stuck?</b> Tap “Give up” to reveal the answer, then tap it again (now “New round”) to play again."],
+        ["🔎", "A small number of the tiniest nations (e.g. Vatican City, Monaco) aren't in the map data and won't appear as answers."]
+      ]
+    },
+    tradle: {
+      sub: "Guess the country from its top exports.",
+      items: [
+        ["🗺️", "<b>Read the mix.</b> Each block is a top export, sized by its share of the country's total exports."],
+        ["🎯", "<b>Six guesses.</b> After each one you'll see the proximity %, distance, and a needle pointing toward the answer."],
+        ["📦", "<b>Tap any block</b> to see its exact category and percentage."],
+        ["🔁", "<b>Play forever.</b> Solve it or run out of guesses — either way the answer is revealed and you can start a new round instantly."],
+        ["ℹ️", "Export mixes are simplified and illustrative for gameplay — they approximate real trade patterns but aren't official statistics."]
+      ]
+    }
+  };
+
+  function renderHelp(){
+    var c = HELP_CONTENT[activeTab];
+    document.getElementById("help-title").textContent = "How to play " + (activeTab === "globle" ? "Globle" : "Tradle");
+    document.getElementById("help-sub").textContent = c.sub;
+    var body = document.getElementById("help-body");
+    body.innerHTML = "";
+    c.items.forEach(function(it){
+      var li = document.createElement("li");
+      li.innerHTML = '<span class="hl-ico">' + it[0] + '</span><span>' + it[1] + '</span>';
+      body.appendChild(li);
+    });
+  }
+
+  function wireChrome(){
+    document.getElementById("tabbtn-globle").addEventListener("click", function(){ switchTab("globle"); });
+    document.getElementById("tabbtn-tradle").addEventListener("click", function(){ switchTab("tradle"); });
+
+    document.getElementById("btn-stats").addEventListener("click", function(){ renderStats(); openOverlay("stats-overlay"); });
+    document.getElementById("stats-close").addEventListener("click", function(){ closeOverlay("stats-overlay"); });
+    document.getElementById("stats-overlay").addEventListener("click", function(ev){ if (ev.target.id === "stats-overlay") closeOverlay("stats-overlay"); });
+    document.getElementById("stats-reset").addEventListener("click", function(){
+      if (activeTab === "globle") Globle.resetStats(); else Tradle.resetStats();
+      renderStats();
+    });
+
+    document.getElementById("btn-help").addEventListener("click", function(){ renderHelp(); openOverlay("help-overlay"); });
+    document.getElementById("help-close").addEventListener("click", function(){ closeOverlay("help-overlay"); });
+    document.getElementById("help-overlay").addEventListener("click", function(ev){ if (ev.target.id === "help-overlay") closeOverlay("help-overlay"); });
+
+    document.getElementById("win-close").addEventListener("click", function(){ closeOverlay("win-overlay"); });
+    document.getElementById("win-close2").addEventListener("click", function(){ closeOverlay("win-overlay"); });
+    document.getElementById("win-overlay").addEventListener("click", function(ev){ if (ev.target.id === "win-overlay") closeOverlay("win-overlay"); });
+
+    document.getElementById("globle-giveup").addEventListener("click", function(){ Globle.giveUpOrNewRound(); });
+
+    // Tap outside an input/autocomplete closes the dropdown.
+    document.addEventListener("pointerdown", function(ev){
+      ["globle", "tradle"].forEach(function(key){
+        var dock = document.getElementById(key + "-input").closest(".input-dock");
+        if (dock && !dock.contains(ev.target)) hideAutocomplete(key);
+      });
+    });
+  }
+
+  return {
+    switchTab: switchTab,
+    renderAutocomplete: renderAutocomplete,
+    hideAutocomplete: hideAutocomplete,
+    openOverlay: openOverlay,
+    closeOverlay: closeOverlay,
+    wireChrome: wireChrome
+  };
+})();
+
+/* ---- World data loading (shared by both games) ---- */
+var WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
+
+function decodeWorld(topology){
+  var fc = topojson.feature(topology, topology.objects.countries);
+  var excludeSet = {};
+  GLOBLE_EXCLUDE.forEach(function(n){ excludeSet[n] = true; });
+
+  var globleCountries = [];
+  fc.features.forEach(function(f){
+    var c = d3.geoCentroid(f);
+    f._lon = c[0]; f._lat = c[1];
+    if (!excludeSet[f.properties.name]){
+      globleCountries.push({ name: f.properties.name, lon: c[0], lat: c[1], feature: f });
+    }
+  });
+
+  return { features: fc.features, globleCountries: globleCountries };
+}
+
+function showFatalError(){
+  ["globle-veil", "tradle-veil"].forEach(function(id){
+    var veil = document.getElementById(id);
+    if (!veil) return;
+    veil.classList.remove("hide");
+    var err = veil.querySelector(".veil-error");
+    var retry = veil.querySelector(".veil-retry");
+    var spinner = veil.querySelector(".spinner");
+    if (spinner) spinner.style.display = "none";
+    if (err) err.classList.add("show");
+    if (retry) retry.classList.add("show");
+  });
+}
+
+function loadWorldAndStart(){
+  fetch(WORLD_URL).then(function(res){
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }).then(function(topology){
+    var worldData = decodeWorld(topology);
+    Globle.init(worldData);
+    Tradle.init(worldData);
+    document.getElementById("globle-veil").classList.add("hide");
+  }).catch(function(err){
+    console.error("World data load failed:", err);
+    showFatalError();
+  });
+}
+
+document.addEventListener("DOMContentLoaded", function(){
+  App.wireChrome();
+  ["globle-veil-retry", "tradle-veil-retry"].forEach(function(btnId){
+    var retryBtn = document.getElementById(btnId);
+    if (!retryBtn) return;
+    retryBtn.addEventListener("click", function(){
+      document.querySelectorAll(".veil-error").forEach(function(e){ e.classList.remove("show"); });
+      document.querySelectorAll(".veil-retry").forEach(function(b){ b.classList.remove("show"); });
+      document.querySelectorAll(".spinner").forEach(function(s){ s.style.display = ""; });
+      document.getElementById("tradle-veil").classList.remove("hide");
+      loadWorldAndStart();
+    });
+  });
+  loadWorldAndStart();
+});
+</script>
+</body>
+</html>
