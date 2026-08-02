@@ -1440,13 +1440,11 @@ var Globle = (function(){
     var list = document.getElementById("globle-guesses");
     var row = document.createElement("div");
     row.className = "guess-row" + (g.correct ? " correct" : "");
-    var needleSvg = '<svg class="needle" viewBox="0 0 24 24" style="transform:rotate(' + g.bearing.toFixed(0) + 'deg)">' +
-      '<path d="M12 2 L16 14 L12 11 L8 14 Z" fill="' + (g.correct ? "#2F9E6E" : "#E4C558") + '"/></svg>';
     row.innerHTML =
       '<span class="guess-num">' + g.index + '</span>' +
       '<span class="heat-chip" style="background:' + g.color + '"></span>' +
       '<span class="guess-name">' + g.name + '</span>' +
-      (g.correct ? '<span class="guess-dist">🎯 hit</span>' : (needleSvg + '<span class="guess-dist">' + Util.formatKm(g.distKm) + '</span>'));
+      (g.correct ? '<span class="guess-dist">🎯 hit</span>' : '<span class="guess-dist">' + Util.formatKm(g.distKm) + '</span>');
     list.insertBefore(row, list.firstChild);
   }
 
@@ -1926,10 +1924,10 @@ var App = (function(){
 
   var HELP_CONTENT = {
     globle: {
-      sub: "Guess the mystery country using color, distance and direction.",
+      sub: "Guess the mystery country using color and distance.",
       items: [
         ["🎨", "<b>Color is your clue.</b> Every guess paints that country on the map — check the Close→Far bar under the header. Deep red means very close to the mystery country, blue means far away."],
-        ["🧭", "<b>Distance &amp; direction.</b> Each guess also shows the exact distance and a needle pointing toward the answer — use it to triangulate."],
+        ["🧭", "<b>Distance is your clue.</b> Each guess shows the exact distance from that country to the mystery country — use color and distance together to zero in."],
         ["♾️", "<b>Unlimited guesses.</b> Take your time. There's no daily limit either — play as many rounds as you like."],
         ["🤏", "<b>Move the globe.</b> Drag to rotate, pinch or use +/– to zoom."],
         ["🏳️", "<b>Stuck?</b> Tap “Give up” to reveal the answer, then tap it again (now “New round”) to play again."],
