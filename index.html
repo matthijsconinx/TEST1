@@ -820,23 +820,31 @@ button:disabled{ opacity: .4; cursor: default; }
    DATA
    ============================================================ */
 
-// Natural-Earth "admin-0" polygons at 110m resolution omit uninhabited
-// or non-sovereign map units. We exclude those from Globle's target/guess
-// pool so the game only ever picks (and accepts) real, playable countries.
+// Natural-Earth "admin-0" polygons at 50m resolution include real
+// sovereign countries down to Caribbean/Pacific island nations and
+// European micro-states — but also plenty of non-sovereign dependent
+// territories (Bermuda, Puerto Rico, Hong Kong, etc.) and a couple of
+// uninhabited/disputed entities. We exclude those from Globle's
+// target/guess pool so the game only ever picks (and accepts) real,
+// playable countries. Verified against the actual fetched dataset.
 var GLOBLE_EXCLUDE = [
   "Antarctica", "Fr. S. Antarctic Lands", "N. Cyprus", "Somaliland",
-  "Greenland", "Falkland Is.", "Puerto Rico", "New Caledonia", "W. Sahara"
+  "Greenland", "Falkland Is.", "Puerto Rico", "New Caledonia", "W. Sahara",
+  "S. Geo. and the Is.", "Br. Indian Ocean Ter.", "Saint Helena",
+  "Pitcairn Is.", "Anguilla", "Cayman Is.", "Bermuda", "British Virgin Is.",
+  "Turks and Caicos Is.", "Montserrat", "Jersey", "Guernsey", "Isle of Man",
+  "Aruba", "Curaçao", "Sint Maarten", "St-Martin", "St-Barthélemy",
+  "St. Pierre and Miquelon", "Wallis and Futuna Is.", "Fr. Polynesia",
+  "Åland", "Faeroe Is.", "Niue", "Cook Is.", "Macao", "Hong Kong",
+  "Indian Ocean Ter.", "Heard I. and McDonald Is.", "Norfolk Island",
+  "Ashmore and Cartier Is.", "Siachen Glacier", "U.S. Virgin Is.",
+  "N. Mariana Is.", "Guam", "American Samoa"
 ];
 
-// A handful of small trading nations are too small to render at 110m
-// resolution, so they have no map polygon — but Tradle doesn't need a
-// polygon, only a location, so we can still use them as Tradle answers.
-var EXTRA_COUNTRIES = [
-  { name: "Singapore", lon: 103.8198, lat: 1.3521 },
-  { name: "Bahrain",   lon: 50.5577,  lat: 26.0667 },
-  { name: "Mauritius", lon: 57.5522,  lat: -20.3484 },
-  { name: "Malta",     lon: 14.3754,  lat: 35.9375 }
-];
+// At 50m resolution every country used by Tradle (including former
+// 110m gaps like Singapore, Bahrain, Mauritius, Malta) has a real map
+// polygon, so no point-only stand-ins are needed any more.
+var EXTRA_COUNTRIES = [];
 
 // Alternate names/spellings players are likely to type, mapped to the
 // canonical name used by the map data (and above, for the extras).
@@ -877,7 +885,25 @@ var ALIASES = {
   "republic of china": "Taiwan", "chinese taipei": "Taiwan",
   "palestinian territories": "Palestine", "west bank": "Palestine",
   "slovak republic": "Slovakia",
-  "macedonia fyrom": "Macedonia"
+  "macedonia fyrom": "Macedonia",
+  // New at 50m resolution: Caribbean nations, European micro-states,
+  // and a few other common alternate names/abbreviations.
+  "saint vincent and the grenadines": "St. Vin. and Gren.",
+  "st vincent and the grenadines": "St. Vin. and Gren.",
+  "st. vincent and the grenadines": "St. Vin. and Gren.",
+  "saint vincent": "St. Vin. and Gren.", "st vincent": "St. Vin. and Gren.",
+  "saint kitts and nevis": "St. Kitts and Nevis",
+  "st kitts and nevis": "St. Kitts and Nevis",
+  "saint kitts": "St. Kitts and Nevis", "st kitts": "St. Kitts and Nevis",
+  "st christopher and nevis": "St. Kitts and Nevis",
+  "antigua and barbuda": "Antigua and Barb.", "antigua": "Antigua and Barb.",
+  "cape verde": "Cabo Verde",
+  "vatican city": "Vatican", "holy see": "Vatican", "the vatican": "Vatican",
+  "federated states of micronesia": "Micronesia",
+  "marshall islands": "Marshall Is.",
+  "st lucia": "Saint Lucia", "st. lucia": "Saint Lucia",
+  "republic of ireland": "Ireland",
+  "turkiye": "Turkey"
 };
 
 // Curated colors for the most common export categories, for visual
@@ -1931,7 +1957,7 @@ var App = (function(){
         ["♾️", "<b>Unlimited guesses.</b> Take your time. There's no daily limit either — play as many rounds as you like."],
         ["🤏", "<b>Move the globe.</b> Drag to rotate, pinch or use +/– to zoom."],
         ["🏳️", "<b>Stuck?</b> Tap “Give up” to reveal the answer, then tap it again (now “New round”) to play again."],
-        ["🔎", "A small number of the tiniest nations (e.g. Vatican City, Monaco) aren't in the map data and won't appear as answers."]
+        ["🌎", "The map now includes small nations like Barbados, Saint Lucia, San Marino, and Vatican City. Dependent territories (Puerto Rico, Hong Kong, etc.) aren't separate answers since they're not their own countries."]
       ]
     },
     tradle: {
@@ -2001,7 +2027,7 @@ var App = (function(){
 })();
 
 /* ---- World data loading (shared by both games) ---- */
-var WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
+var WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json";
 
 function decodeWorld(topology){
   var fc = topojson.feature(topology, topology.objects.countries);
